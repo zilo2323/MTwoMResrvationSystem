@@ -1,0 +1,26 @@
+<Solution>
+  <StartupProjects>
+    <Project Path="src/WebAPI/MTwoMResrvationSystem.WebAPI.csproj" />
+    <Project Path="src/BlazorUI/MTwoMResrvationSystem.BlazorUI.csproj" />
+  </StartupProjects>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Application/">
+    <Project Path="src/Application/MTwoMResrvationSystem.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Domain/">
+    <Project Path="src/Domain/MTwoMResrvationSystem.Domain.csproj" />
+  </Folder>
+  <Folder Name="/src/Infrastructure/">
+    <Project Path="src/Infrastructure/MTwoMResrvationSystem.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/WebAPI/">
+    <Project Path="src/WebAPI/MTwoMResrvationSystem.WebAPI.csproj" />
+  </Folder>
+  <Folder Name="/src/BlazorUI/">
+    <Project Path="src/BlazorUI/MTwoMResrvationSystem.BlazorUI.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/IntegrationTests/">
+    <Project Path="tests/IntegrationTests/MTwoMResrvationSystem.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

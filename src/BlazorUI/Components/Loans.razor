@@ -1,0 +1,128 @@
+@inject LoanService LoanService
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="mb-0">Active Loans</h5>
+    <button class="btn btn-sm btn-outline-secondary" @onclick="Reload">Refresh</button>
+</div>
+
+<input class="form-control form-control-sm mb-2" placeholder="Search by asset name…"
+       @bind="search" @bind:event="oninput" />
+
+@if (errorMessage is not null)
+{
+    <div class="alert alert-danger alert-dismissible py-2">
+        @errorMessage
+        <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+    </div>
+}
+
+@if (loans is null)
+{
+    <p class="text-muted">Loading...</p>
+}
+else if (!FilteredLoans.Any())
+{
+    <p class="text-muted">No active loans@(string.IsNullOrWhiteSpace(search) ? "." : " matching your search.")</p>
+}
+else
+{
+    <table class="table table-bordered table-hover table-sm align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th style="cursor:pointer;" @onclick='() => SetSort("Id")'>ID @SortIcon("Id")</th>
+                <th style="cursor:pointer;" @onclick='() => SetSort("Name")'>Asset @SortIcon("Name")</th>
+                <th>Borrowed By</th>
+                <th>Due Date</th>
+                <th class="text-center" style="cursor:pointer;" @onclick='() => SetSort("Status")'>Status @SortIcon("Status")</th>
+                <th class="text-center">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var loan in FilteredLoans)
+            {
+                <tr class="@(loan.IsOverdue ? "table-danger" : "")">
+                    <td>@loan.LoanId</td>
+                    <td>@loan.AssetName</td>
+                    <td>@loan.BorrowedBy</td>
+                    <td>@loan.DueDate.LocalDateTime.ToString("g")</td>
+                    <td class="text-center">
+                        @if (loan.IsOverdue)
+                        {
+                            <span class="badge bg-danger">Overdue</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-success">Active</span>
+                        }
+                    </td>
+                    <td class="text-center">
+                        <button class="btn btn-sm btn-outline-secondary"
+                                disabled="@(returning == loan.LoanId)"
+                                @onclick="() => ReturnLoan(loan.LoanId)">
+                            @(returning == loan.LoanId ? "..." : "Return")
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter] public EventCallback OnMutation { get; set; }
+
+    private List<ActiveLoanDto>? loans;
+    private string search = "";
+    private string sortCol = "Id";
+    private bool sortAsc = true;
+    private int? returning;
+    private string? errorMessage;
+
+    private IEnumerable<ActiveLoanDto> FilteredLoans
+    {
+        get
+        {
+            var q = loans!.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim();
+                q = q.Where(l => l.AssetName.Contains(t, StringComparison.OrdinalIgnoreCase));
+            }
+            return sortCol switch
+            {
+                "Name"   => sortAsc ? q.OrderBy(l => l.AssetName)  : q.OrderByDescending(l => l.AssetName),
+                "Status" => sortAsc ? q.OrderBy(l => l.IsOverdue)  : q.OrderByDescending(l => l.IsOverdue),
+                _        => sortAsc ? q.OrderBy(l => l.LoanId)     : q.OrderByDescending(l => l.LoanId),
+            };
+        }
+    }
+
+    private void SetSort(string col)
+    {
+        if (sortCol == col) sortAsc = !sortAsc;
+        else { sortCol = col; sortAsc = true; }
+    }
+
+    private string SortIcon(string col) => sortCol != col ? "⇅" : sortAsc ? "▲" : "▼";
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    public async Task Reload()
+    {
+        try { loans = await LoanService.GetActiveLoansAsync(); }
+        catch (Exception ex) { errorMessage = $"Failed to load loans: {ex.Message}"; }
+    }
+
+    private async Task ReturnLoan(int loanId)
+    {
+        returning = loanId; errorMessage = null;
+        try
+        {
+            await LoanService.ReturnAsync(loanId);
+            await Reload();
+            await OnMutation.InvokeAsync();
+        }
+        catch (Exception ex) { errorMessage = $"Failed to return loan {loanId}: {ex.Message}"; }
+        finally { returning = null; }
+    }
+}

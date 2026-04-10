@@ -1,0 +1,516 @@
+@inject AssetService AssetService
+@inject LoanService LoanService
+@inject ReservationService ReservationService
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="mb-0">All Assets</h5>
+    <div class="d-flex gap-2">
+        <button class="btn btn-sm btn-primary" @onclick="OpenCreateModal">Add Asset</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="Reload">Refresh</button>
+    </div>
+</div>
+
+<input class="form-control form-control-sm mb-2" placeholder="Search by name or serial number…"
+       @bind="search" @bind:event="oninput" />
+
+@if (errorMessage is not null)
+{
+    <div class="alert alert-danger alert-dismissible py-2">
+        @errorMessage
+        <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+    </div>
+}
+
+@if (successMessage is not null)
+{
+    <div class="alert alert-success alert-dismissible py-2">
+        @successMessage
+        <button type="button" class="btn-close" @onclick="() => successMessage = null"></button>
+    </div>
+}
+
+@if (assets is null)
+{
+    <p class="text-muted">Loading...</p>
+}
+else if (!FilteredAssets.Any())
+{
+    <p class="text-muted">No assets@(string.IsNullOrWhiteSpace(search) ? " yet." : " matching your search.")</p>
+}
+else
+{
+    <table class="table table-bordered table-hover table-sm align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th style="cursor:pointer;" @onclick='() => SetSort("Id")'>ID @SortIcon("Id")</th>
+                <th style="cursor:pointer;" @onclick='() => SetSort("Name")'>Name @SortIcon("Name")</th>
+                <th>Serial #</th>
+                <th>Description</th>
+                <th class="text-center" style="cursor:pointer;" @onclick='() => SetSort("Status")'>Status @SortIcon("Status")</th>
+                <th class="text-center">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var asset in FilteredAssets)
+            {
+                <tr>
+                    <td>@asset.Id</td>
+                    <td>@asset.Name</td>
+                    <td>@(asset.SerialNumber ?? "—")</td>
+                    <td>@(asset.Description ?? "—")</td>
+                    <td class="text-center">
+                        <span class="badge @StatusBadge(asset.Status)">@asset.Status</span>
+                    </td>
+                    <td class="text-center">
+                        @if (asset.Status == AssetStatus.Available)
+                        {
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
+                                        @onclick="() => ToggleDropdown(asset.Id)"
+                                        @onclick:stopPropagation="true">
+                                    Actions
+                                </button>
+                                @if (openDropdownId == asset.Id)
+                                {
+                                    <ul class="dropdown-menu show">
+                                        <li><button class="dropdown-item" @onclick="() => { CloseDropdown(); OpenCheckoutModal(asset); }">Checkout</button></li>
+                                        <li><button class="dropdown-item" @onclick="() => { CloseDropdown(); OpenReserveModal(asset); }">Reserve</button></li>
+                                    </ul>
+                                }
+                            </div>
+                        }
+                        else if (asset.Status == AssetStatus.Reserved)
+                        {
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
+                                        @onclick="() => ToggleDropdown(asset.Id)"
+                                        @onclick:stopPropagation="true">
+                                    Actions
+                                </button>
+                                @if (openDropdownId == asset.Id)
+                                {
+                                    <ul class="dropdown-menu show">
+                                        <li><button class="dropdown-item text-danger" @onclick="() => { CloseDropdown(); OpenCancelReservationModal(asset); }">Cancel Reservation</button></li>
+                                    </ul>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="text-muted small">—</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (openDropdownId.HasValue)
+{
+    <div style="position:fixed;inset:0;z-index:900;" @onclick="CloseDropdown"></div>
+}
+
+<!-- Create Asset modal -->
+@if (showCreateModal)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" style="z-index:1055;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Add Asset</h5>
+                    <button type="button" class="btn-close" @onclick="CloseCreateModal" disabled="@submitting"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="newAsset" OnValidSubmit="CreateAsset" FormName="create-asset">
+                        <DataAnnotationsValidator />
+                        <div class="mb-3">
+                            <label class="form-label">Name <span class="text-danger">*</span></label>
+                            <InputText class="form-control" @bind-Value="newAsset.Name" maxlength="200" placeholder="e.g. Laptop Dell XPS" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Serial Number</label>
+                            <InputText class="form-control" @bind-Value="newAsset.SerialNumber" maxlength="100" placeholder="Optional" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <InputTextArea class="form-control" @bind-Value="newAsset.Description" rows="3" placeholder="Optional" />
+                        </div>
+                        @if (createError is not null)
+                        {
+                            <div class="alert alert-danger py-2 mb-0">@createError</div>
+                        }
+                        <div class="modal-footer px-0 pb-0">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseCreateModal" disabled="@submitting">Cancel</button>
+                            <button type="submit" class="btn btn-primary" disabled="@submitting">
+                                @(submitting ? "Creating..." : "Create")
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Checkout modal -->
+@if (checkoutAsset is not null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" style="z-index:1055;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(checkoutStep == FormStep.Form ? $"Checkout — {checkoutAsset.Name}" : "Confirm Checkout")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseCheckoutModal" disabled="@checkingOut"></button>
+                </div>
+                @if (checkoutStep == FormStep.Form)
+                {
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Asset</label>
+                            <input class="form-control" value="@AssetLabel(checkoutAsset)" disabled />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Borrowed By <span class="text-danger">*</span></label>
+                            <input class="form-control" @bind="checkoutRequest.BorrowedBy" placeholder="Full name" maxlength="200" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Due Date <span class="text-danger">*</span></label>
+                            <input type="datetime-local" class="form-control" @bind="checkoutDueDate" />
+                        </div>
+                        @if (checkoutError is not null) { <div class="alert alert-danger py-2 mb-0">@checkoutError</div> }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CloseCheckoutModal">Cancel</button>
+                        <button class="btn btn-primary" @onclick="CheckoutGoToConfirm">Next</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="modal-body">
+                        <p>Please confirm the checkout details:</p>
+                        <table class="table table-sm table-borderless mb-0">
+                            <tbody>
+                                <tr><th>Asset</th><td>@checkoutAsset.Name</td></tr>
+                                <tr><th>Borrowed By</th><td>@checkoutRequest.BorrowedBy</td></tr>
+                                <tr><th>Due Date</th><td>@checkoutDueDate.ToString("g")</td></tr>
+                            </tbody>
+                        </table>
+                        @if (checkoutError is not null) { <div class="alert alert-danger py-2 mt-3 mb-0">@checkoutError</div> }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="() => checkoutStep = FormStep.Form" disabled="@checkingOut">Back</button>
+                        <button class="btn btn-primary" @onclick="ConfirmCheckout" disabled="@checkingOut">
+                            @(checkingOut ? "Checking out..." : "Confirm Checkout")
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Reserve modal -->
+@if (reserveAsset is not null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" style="z-index:1055;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(reserveStep == FormStep.Form ? $"Reserve — {reserveAsset.Name}" : "Confirm Reservation")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseReserveModal" disabled="@reserving"></button>
+                </div>
+                @if (reserveStep == FormStep.Form)
+                {
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Asset</label>
+                            <input class="form-control" value="@AssetLabel(reserveAsset)" disabled />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Reserved By <span class="text-danger">*</span></label>
+                            <input class="form-control" @bind="reserveRequest.ReservedBy" placeholder="Full name" maxlength="200" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">From <span class="text-danger">*</span></label>
+                            <input type="datetime-local" class="form-control" @bind="reserveFrom" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Until <span class="text-danger">*</span></label>
+                            <input type="datetime-local" class="form-control" @bind="reserveUntil" />
+                        </div>
+                        @if (reserveError is not null) { <div class="alert alert-danger py-2 mb-0">@reserveError</div> }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CloseReserveModal">Cancel</button>
+                        <button class="btn btn-primary" @onclick="ReserveGoToConfirm">Next</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="modal-body">
+                        <p>Please confirm the reservation details:</p>
+                        <table class="table table-sm table-borderless mb-0">
+                            <tbody>
+                                <tr><th>Asset</th><td>@reserveAsset.Name</td></tr>
+                                <tr><th>Reserved By</th><td>@reserveRequest.ReservedBy</td></tr>
+                                <tr><th>From</th><td>@reserveFrom.ToString("g")</td></tr>
+                                <tr><th>Until</th><td>@reserveUntil.ToString("g")</td></tr>
+                            </tbody>
+                        </table>
+                        @if (reserveError is not null) { <div class="alert alert-danger py-2 mt-3 mb-0">@reserveError</div> }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="() => reserveStep = FormStep.Form" disabled="@reserving">Back</button>
+                        <button class="btn btn-primary" @onclick="ConfirmReserve" disabled="@reserving">
+                            @(reserving ? "Reserving..." : "Confirm Reservation")
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Cancel Reservation modal -->
+@if (cancelReservationAsset is not null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" style="z-index:1055;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Cancel Reservation</h5>
+                    <button type="button" class="btn-close" @onclick="CloseCancelReservationModal" disabled="@cancellingReservation"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to cancel the reservation for <strong>@cancelReservationAsset.Name</strong>?</p>
+                    <p class="text-muted small mb-0">The asset will become available again.</p>
+                    @if (cancelReservationError is not null) { <div class="alert alert-danger py-2 mt-3 mb-0">@cancelReservationError</div> }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CloseCancelReservationModal" disabled="@cancellingReservation">No, Keep It</button>
+                    <button class="btn btn-danger" @onclick="ConfirmCancelReservation" disabled="@cancellingReservation">
+                        @(cancellingReservation ? "Cancelling..." : "Yes, Cancel Reservation")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback OnMutation { get; set; }
+
+    private List<AssetDto>? assets;
+    private string search = "";
+    private string sortCol = "Id";
+    private bool sortAsc = true;
+    private int? openDropdownId;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private enum FormStep { Form, Confirmation }
+
+    // Create
+    private bool showCreateModal;
+    private CreateAssetRequest newAsset = new();
+    private bool submitting;
+    private string? createError;
+
+    // Checkout
+    private AssetDto? checkoutAsset;
+    private CheckoutRequest checkoutRequest = new();
+    private DateTime checkoutDueDate = DateTime.Now.AddDays(7);
+    private FormStep checkoutStep;
+    private bool checkingOut;
+    private string? checkoutError;
+
+    // Reserve
+    private AssetDto? reserveAsset;
+    private CreateReservationRequest reserveRequest = new();
+    private DateTime reserveFrom = DateTime.Now.AddMinutes(1);
+    private DateTime reserveUntil = DateTime.Now.AddDays(7);
+    private FormStep reserveStep;
+    private bool reserving;
+    private string? reserveError;
+
+    // Cancel Reservation
+    private AssetDto? cancelReservationAsset;
+    private bool cancellingReservation;
+    private string? cancelReservationError;
+
+    private IEnumerable<AssetDto> FilteredAssets
+    {
+        get
+        {
+            var q = assets!.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim();
+                q = q.Where(a => a.Name.Contains(t, StringComparison.OrdinalIgnoreCase)
+                               || (a.SerialNumber?.Contains(t, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
+            return sortCol switch
+            {
+                "Name"   => sortAsc ? q.OrderBy(a => a.Name)   : q.OrderByDescending(a => a.Name),
+                "Status" => sortAsc ? q.OrderBy(a => a.Status) : q.OrderByDescending(a => a.Status),
+                _        => sortAsc ? q.OrderBy(a => a.Id)     : q.OrderByDescending(a => a.Id),
+            };
+        }
+    }
+
+    private void SetSort(string col)
+    {
+        if (sortCol == col) sortAsc = !sortAsc;
+        else { sortCol = col; sortAsc = true; }
+    }
+
+    private string SortIcon(string col) => sortCol != col ? "⇅" : sortAsc ? "▲" : "▼";
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    public async Task Reload()
+    {
+        try { assets = await AssetService.GetAllAsync(); }
+        catch (Exception ex) { errorMessage = $"Failed to load assets: {ex.Message}"; }
+    }
+
+    private void ToggleDropdown(int id) => openDropdownId = openDropdownId == id ? null : id;
+    private void CloseDropdown() => openDropdownId = null;
+
+    // Create
+    private void OpenCreateModal() { newAsset = new(); createError = null; showCreateModal = true; }
+    private void CloseCreateModal() => showCreateModal = false;
+
+    private async Task CreateAsset()
+    {
+        if (string.IsNullOrWhiteSpace(newAsset.Name)) { createError = "Name is required."; return; }
+        submitting = true; createError = null;
+        try
+        {
+            var id = await AssetService.CreateAsync(newAsset);
+            successMessage = $"Asset \"{newAsset.Name}\" created with ID {id}.";
+            CloseCreateModal();
+            await Reload();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+        { createError = "Validation failed. Check that Name is within 200 characters."; }
+        catch (Exception ex) { createError = $"Failed: {ex.Message}"; }
+        finally { submitting = false; }
+    }
+
+    // Checkout
+    private void OpenCheckoutModal(AssetDto asset)
+    {
+        checkoutAsset = asset;
+        checkoutRequest = new() { AssetId = asset.Id };
+        checkoutDueDate = DateTime.Now.AddDays(7);
+        checkoutStep = FormStep.Form;
+        checkoutError = null;
+    }
+    private void CloseCheckoutModal() { checkoutAsset = null; checkoutError = null; }
+
+    private void CheckoutGoToConfirm()
+    {
+        if (string.IsNullOrWhiteSpace(checkoutRequest.BorrowedBy)) { checkoutError = "Borrowed By is required."; return; }
+        if (checkoutDueDate <= DateTime.Now) { checkoutError = "Due date must be in the future."; return; }
+        checkoutError = null; checkoutStep = FormStep.Confirmation;
+    }
+
+    private async Task ConfirmCheckout()
+    {
+        checkingOut = true; checkoutError = null;
+        checkoutRequest.DueDate = new DateTimeOffset(checkoutDueDate.ToUniversalTime(), TimeSpan.Zero);
+        try
+        {
+            var loanId = await LoanService.CheckoutAsync(checkoutRequest);
+            successMessage = $"Asset \"{checkoutAsset!.Name}\" checked out. Loan ID: {loanId}";
+            CloseCheckoutModal();
+            await Reload();
+            await OnMutation.InvokeAsync();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        { checkoutError = "Asset is no longer available."; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+        { checkoutError = "Validation failed. Check the due date is in the future."; }
+        catch (Exception ex) { checkoutError = $"Checkout failed: {ex.Message}"; }
+        finally { checkingOut = false; }
+    }
+
+    // Reserve
+    private void OpenReserveModal(AssetDto asset)
+    {
+        reserveAsset = asset;
+        reserveRequest = new() { AssetId = asset.Id };
+        reserveFrom = DateTime.Now.AddMinutes(1);
+        reserveUntil = DateTime.Now.AddDays(7);
+        reserveStep = FormStep.Form;
+        reserveError = null;
+    }
+    private void CloseReserveModal() { reserveAsset = null; reserveError = null; }
+
+    private void ReserveGoToConfirm()
+    {
+        if (string.IsNullOrWhiteSpace(reserveRequest.ReservedBy)) { reserveError = "Reserved By is required."; return; }
+        if (reserveFrom < DateTime.Now.AddMinutes(-1)) { reserveError = "From date must be now or in the future."; return; }
+        if (reserveUntil <= reserveFrom) { reserveError = "Until must be after From."; return; }
+        reserveError = null; reserveStep = FormStep.Confirmation;
+    }
+
+    private async Task ConfirmReserve()
+    {
+        reserving = true; reserveError = null;
+        reserveRequest.ReservedFrom = new DateTimeOffset(reserveFrom.ToUniversalTime(), TimeSpan.Zero);
+        reserveRequest.ReservedUntil = new DateTimeOffset(reserveUntil.ToUniversalTime(), TimeSpan.Zero);
+        try
+        {
+            var id = await ReservationService.CreateAsync(reserveRequest);
+            successMessage = $"Asset \"{reserveAsset!.Name}\" reserved. Reservation ID: {id}";
+            CloseReserveModal();
+            await Reload();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        { reserveError = "Asset is no longer available."; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+        { reserveError = "Validation failed. Check the dates."; }
+        catch (Exception ex) { reserveError = $"Reservation failed: {ex.Message}"; }
+        finally { reserving = false; }
+    }
+
+    // Cancel Reservation
+    private void OpenCancelReservationModal(AssetDto asset) { cancelReservationAsset = asset; cancelReservationError = null; }
+    private void CloseCancelReservationModal() { cancelReservationAsset = null; cancelReservationError = null; }
+
+    private async Task ConfirmCancelReservation()
+    {
+        if (cancelReservationAsset?.ActiveReservationId is null)
+        { cancelReservationError = "Reservation ID not found. Please refresh and try again."; return; }
+        cancellingReservation = true; cancelReservationError = null;
+        try
+        {
+            await ReservationService.CancelAsync(cancelReservationAsset.ActiveReservationId.Value);
+            successMessage = $"Reservation for \"{cancelReservationAsset.Name}\" cancelled.";
+            CloseCancelReservationModal();
+            await Reload();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        { cancelReservationError = "Reservation not found. It may have already been cancelled."; }
+        catch (Exception ex) { cancelReservationError = $"Failed: {ex.Message}"; }
+        finally { cancellingReservation = false; }
+    }
+
+    private static string AssetLabel(AssetDto a) =>
+        a.SerialNumber is not null ? $"{a.Name} ({a.SerialNumber})" : a.Name;
+
+    private static string StatusBadge(AssetStatus status) => status switch
+    {
+        AssetStatus.Available => "bg-success",
+        AssetStatus.Borrowed  => "bg-warning text-dark",
+        AssetStatus.Reserved  => "bg-info text-dark",
+        _                     => "bg-secondary"
+    };
+}

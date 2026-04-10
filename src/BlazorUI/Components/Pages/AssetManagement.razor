@@ -1,0 +1,21 @@
+@page "/"
+@page "/assets"
+@rendermode InteractiveServer
+
+<PageTitle>Asset Management</PageTitle>
+
+<h1 class="mb-3">Asset Management</h1>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <Assets @ref="assetsComponent" OnMutation="() => loansComponent.Reload()" />
+    </div>
+    <div class="col-md-6">
+        <Loans @ref="loansComponent" OnMutation="() => assetsComponent.Reload()" />
+    </div>
+</div>
+
+@code {
+    private Assets assetsComponent = default!;
+    private Loans loansComponent = default!;
+}
